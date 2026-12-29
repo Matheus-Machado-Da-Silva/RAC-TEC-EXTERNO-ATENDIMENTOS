@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
+    <script>window.onerror = (m, a, l) => alert('Erro: ' + m + ' (linha ' + l + ')');</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>RAC - Relatório de Atendimento ao Cliente</title>
     <!-- Firebase SDK (Firestore) -->
@@ -398,7 +399,7 @@
                 <div class="form-row">
                     <div class="form-group">
                         <label>Data de abertura:</label>
-                        <input type="tel" id="data_abertura" inputmode="numeric" placeholder="DD/MM/AAAA" required>
+                        <input type="tel" id="data_abertura" inputmode="numeric" maxlength="10" placeholder="DD/MM/AAAA" required oninput="this.value=this.value.replace(/\D/g,'').slice(0,8).replace(/(\d{2})(\d)/,'$1/$2').replace(/(\d{2}\/\d{2})(\d)/,'$1/$2')">
                     </div>
                     <div class="form-group">
                         <label>Data de atendimento:</label>
@@ -507,7 +508,7 @@
         <div class="media-section">
             <div class="form-group">
                 <label>Fotos (opcional, máximo 5):</label>
-                <input type="file" id="input-fotos" accept="image/*" multiple capture="environment">
+                <input type="file" id="input-fotos" accept="image/*" multiple>
                 <small id="foto-contador" style="color: #666; margin-top: 3px;">Nenhuma foto selecionada</small>
             </div>
             <div class="form-group" style="margin-top: 10px;">
@@ -580,7 +581,7 @@
         //             ele não pode ser alterado depois que já existirem fichas)
         //   admin  = true só para o administrador (único que edita/exclui)
         const USUARIOS = {
-            "AbraãoNeri": {
+            "abraaoneri": {
                 senha: "AbraaoBRM2025",
                 nome: "Téc. Externo Abraão Neri",
                 admin: false
@@ -627,7 +628,8 @@
         // ---------- Login / sessão ----------
 
         function normalizarLogin(valor) {
-            return String(valor || '').trim().replace(/^@+/, '').toLowerCase();
+            return String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, '').replace(/^@+/, '').toLowerCase();
         }
 
         function setupLogin() {
@@ -649,7 +651,7 @@
 
         function fazerLogin() {
             const login = normalizarLogin(document.getElementById('login_usuario').value);
-            const senha = document.getElementById('login_senha').value;
+            const senha = document.getElementById('login_senha').value.trim();
             const erro = document.getElementById('login-erro');
             const usuario = Object.prototype.hasOwnProperty.call(USUARIOS, login) ? USUARIOS[login] : null;
 
@@ -791,7 +793,9 @@
                 let value = e.target.value.replace(/\D/g, '');
                 if (value.length > 11) value = value.substring(0, 11);
 
-                if (value.length > 6) {
+                if (value.length > 6 && value.length <= 10) {
+                    value = `(${value.slice(0, 2)}) ${value.slice(2, 6)}-${value.slice(6)}`;
+                } else if (value.length > 6) {
                     value = `(${value.substring(0, 2)}) ${value.substring(2, 7)}-${value.substring(7)}`;
                 } else if (value.length > 2) {
                     value = `(${value.substring(0, 2)}) ${value.substring(2)}`;
@@ -916,7 +920,8 @@
             requestAnimationFrame(() => {
                 setTimeout(() => {
                     ajustarAlturaModal();
-                    resizeSignatureCanvas(hasSignature);
+                    hasSignature = false;
+                    resizeSignatureCanvas(false);
                 }, 60);
             });
         }
@@ -1015,7 +1020,7 @@
         }
 
         async function comprimirImagem(file, maxDim = 1000, qualidade = 0.6) {
-            const orientacao = await lerOrientacaoExif(file);
+            const orientacao = 1; // o navegador já corrige a rotação
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = (e) => {
@@ -1050,13 +1055,11 @@
         }
 
         function lerFotosComoBase64(files) {
-            return Promise.all(files.map(file => comprimirImagem(file)));
+            return Promise.all(files.map(file => comprimirImagem(file, 900, 0.55)));
         }
 
         function tamanhoBase64EmBytes(dataUrl) {
-            if (!dataUrl) return 0;
-            const semPrefixo = dataUrl.split(',')[1] || '';
-            return Math.ceil(semPrefixo.length * 3 / 4);
+            return dataUrl ? dataUrl.length : 0;
         }
 
         function renderFotosPreview() {
@@ -1198,6 +1201,7 @@
                     const docRef = await db.collection("fichas_rac").add(formData);
                     formData.id = docRef.id;
                     currentSavedData = formData;
+                    setFormReadOnly(true);
                     alert("Ficha salva com sucesso!");
                 }
                 document.getElementById('btn-pdf').style.display = 'inline-block';
@@ -1385,6 +1389,7 @@
                 // aparelhos; na cópia do PDF liberamos para manter o texto preto.
                 clone.querySelectorAll('[disabled]').forEach(el => el.removeAttribute('disabled'));
 
+                clone.querySelector('#modelo_veiculos').value = document.getElementById('modelo_veiculos').value;
                 document.body.appendChild(clone);
 
                 await esperarImagensCarregarem(clone);
@@ -1659,6 +1664,7 @@
 
             currentSavedData = Object.assign({ id: item.id }, data);
 
+            document.getElementById('rac-form').reset();
             document.getElementById('cliente').value = data.cliente || '';
             // no modo de edição o "#" sai do campo (o campo só aceita números e o "#" é recolocado ao salvar)
             document.getElementById('num_chamado').value = modoEdicao
